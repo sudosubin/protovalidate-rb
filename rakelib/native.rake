@@ -11,21 +11,26 @@ task "compile:shared" do
   rm_rf "tmp/shared"
   sh "cargo build --release --locked --manifest-path ext/protovalidate/sys/Cargo.toml --target-dir tmp/shared"
   archives = Dir["tmp/shared/**/out/lib*.a"]
-  if RUBY_PLATFORM.include?("darwin")
+  File.write("tmp/shared/exports.map", "{ global: pv_*; local: *; };")
+  gnu_flags = "-Wl,-u,pv_engine_new,--version-script=tmp/shared/exports.map,--gc-sections,-s,--start-group,#{archives.join(",")},--end-group"
+  case RUBY_PLATFORM
+  when /darwin/
     lib = "libprotovalidate_cc.dylib"
-    origin = "@loader_path"
+    rpath = "-C link-arg=-Wl,-rpath,@loader_path/.."
     flags = "#{archives.join(" ")} -Wl,-install_name,@rpath/#{lib},-u,_pv_engine_new,-exported_symbol,_pv_*,-dead_strip,-x -framework CoreFoundation"
+  when /mingw/
+    lib = "protovalidate_cc.dll" # found through lib/protovalidate/native.rb
+    flags = "#{gnu_flags} -static -ladvapi32 -ldbghelp"
   else
     lib = "libprotovalidate_cc.so"
-    origin = "$$ORIGIN" # escaped for make
-    File.write("tmp/shared/exports.map", "{ global: pv_*; local: *; };")
-    flags = "-Wl,-soname,#{lib},-u,pv_engine_new,--version-script=tmp/shared/exports.map,--gc-sections,-s,--start-group,#{archives.join(",")},--end-group"
+    rpath = "-C link-arg=-Wl,-rpath,$$ORIGIN/.." # $ escaped for make
+    flags = "#{gnu_flags} -Wl,-soname,#{lib}"
   end
   sh "#{ENV.fetch("CXX", "c++")} -shared -o lib/protovalidate/#{lib} #{flags}"
 
   ENV["PROTOVALIDATE_SKIP_CPP"] = "1"
   ENV["CARGO_BUILD_TARGET"] = `rustc -vV`[/^host: (.+)/, 1] # keeps RUSTFLAGS off build scripts
-  ENV["RUSTFLAGS"] = "-L #{File.expand_path("lib/protovalidate")} -C link-arg=-lprotovalidate_cc -C link-arg=-Wl,-rpath,#{origin}/.."
+  ENV["RUSTFLAGS"] = "-L #{File.expand_path("lib/protovalidate")} -C link-arg=-lprotovalidate_cc #{rpath}"
   Rake::Task["compile"].invoke
 end
 
@@ -40,7 +45,7 @@ namespace :gem do
     abort "missing extensions for Ruby #{missing.join(", ")}" unless missing.empty?
 
     # Built alike for every Ruby, so any one of them will do.
-    if (shared = Dir["lib/protovalidate/*/libprotovalidate_cc.*"].first)
+    if (shared = Dir["lib/protovalidate/*/*protovalidate_cc.*"].first)
       cp shared, "lib/protovalidate"
       binaries << "lib/protovalidate/#{File.basename(shared)}"
     end
