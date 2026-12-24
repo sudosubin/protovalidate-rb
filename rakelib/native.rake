@@ -8,29 +8,36 @@ NATIVE_RUBY_MINORS = %w[3.3 3.4 4.0].freeze
 
 desc "Compile the extension against a shared library of the C++ code, which precompiled gems carry once for all Rubies"
 task "compile:shared" do
+  # rb-sys-dock images name the platform they cross-compile for in RUST_TARGET.
+  # Naming a target also keeps RUSTFLAGS below off build scripts.
+  target = ENV["CARGO_BUILD_TARGET"] ||= ENV["RUST_TARGET"] || `rustc -vV`[/^host: (.+)/, 1]
   rm_rf "tmp/shared"
   sh "cargo build --release --locked --manifest-path ext/protovalidate/sys/Cargo.toml --target-dir tmp/shared"
   archives = Dir["tmp/shared/**/out/lib*.a"]
   File.write("tmp/shared/exports.map", "{ global: pv_*; local: *; };")
   gnu_flags = "-Wl,-u,pv_engine_new,--version-script=tmp/shared/exports.map,--gc-sections,-s,--start-group,#{archives.join(",")},--end-group"
-  case RUBY_PLATFORM
+  case target
   when /darwin/
     lib = "libprotovalidate_cc.dylib"
     rpath = "-C link-arg=-Wl,-rpath,@loader_path/.."
     flags = "#{archives.join(" ")} -Wl,-install_name,@rpath/#{lib},-u,_pv_engine_new,-exported_symbol,_pv_*,-dead_strip,-x -framework CoreFoundation"
-  when /mingw/
+  when /windows/
     lib = "protovalidate_cc.dll" # found through lib/protovalidate/native.rb
     flags = "#{gnu_flags} -static -ladvapi32 -ldbghelp"
   else
     lib = "libprotovalidate_cc.so"
     rpath = "-C link-arg=-Wl,-rpath,$$ORIGIN/.." # $ escaped for make
     flags = "#{gnu_flags} -Wl,-soname,#{lib}"
+    # Not installed by default, as in sys/build.rs.
+    flags << " -static-libstdc++ -static-libgcc" if target.include?("musl")
+    flags << " -l:libatomic.a" if target.start_with?("arm-")
   end
-  sh "#{ENV.fetch("CXX", "c++")} -shared -o lib/protovalidate/#{lib} #{flags}"
+  cxx = ENV["CXX_#{target.tr("-", "_")}"] || ENV["CXX"] || "c++"
+  sh "#{cxx} -shared -o lib/protovalidate/#{lib} #{flags}"
 
   ENV["PROTOVALIDATE_SKIP_CPP"] = "1"
-  ENV["CARGO_BUILD_TARGET"] = `rustc -vV`[/^host: (.+)/, 1] # keeps RUSTFLAGS off build scripts
-  ENV["RUSTFLAGS"] = "-L #{File.expand_path("lib/protovalidate")} -C link-arg=-lprotovalidate_cc #{rpath}"
+  # RUSTFLAGS replaces the flags the images set for the target, so carry them over.
+  ENV["RUSTFLAGS"] = "#{ENV["CARGO_TARGET_#{target.upcase.tr("-", "_")}_RUSTFLAGS"]} -L #{File.expand_path("lib/protovalidate")} -C link-arg=-lprotovalidate_cc #{rpath}"
   Rake::Task["compile"].invoke
 end
 

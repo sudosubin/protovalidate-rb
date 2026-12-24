@@ -249,12 +249,13 @@ jobs:
 
       - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
       - run: ruby -v && bundle install
-      - run: bundle exec rake cross compile
+      - run: bundle exec rake cross compile:shared
 
       - name: Check the extensions
         run: |
           set -o pipefail
-          for so in "$STAGE_DIR"/*/protovalidate_native.so; do
+          for dir in "$STAGE_DIR"/*/; do cp lib/protovalidate/libprotovalidate_cc.so "$dir"; done
+          for so in "$STAGE_DIR"/*/*.so; do
             echo "== $so"
             readelf -d "$so" | grep NEEDED
             case "$PLATFORM" in
