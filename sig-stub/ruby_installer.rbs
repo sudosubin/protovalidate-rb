@@ -1,5 +1,0 @@
-module RubyInstaller
-  module Runtime
-    def self.add_dll_directory: (String path) -> untyped
-  end
-end

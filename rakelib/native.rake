@@ -10,7 +10,7 @@ desc "Compile the extension against a shared library of the C++ code, which prec
 task "compile:shared" do
   # rb-sys-dock images name the platform they cross-compile for in RUST_TARGET.
   # Naming a target also keeps RUSTFLAGS below off build scripts.
-  target = ENV["CARGO_BUILD_TARGET"] ||= ENV["RUST_TARGET"] || `rustc -vV`[/^host: (.+)/, 1]
+  target = ENV["CARGO_BUILD_TARGET"] ||= ENV["RUST_TARGET"] || `rustc --print host-tuple`.chomp
   rm_rf "tmp/shared"
   sh "cargo build --release --locked --manifest-path ext/protovalidate/sys/Cargo.toml --target-dir tmp/shared"
   archives = Dir["tmp/shared/**/out/lib*.a"]
@@ -52,10 +52,8 @@ namespace :gem do
     abort "missing extensions for Ruby #{missing.join(", ")}" unless missing.empty?
 
     # Built alike for every Ruby, so any one of them will do.
-    if (shared = Dir["lib/protovalidate/*/*protovalidate_cc.*"].first)
-      cp shared, "lib/protovalidate"
-      binaries << "lib/protovalidate/#{File.basename(shared)}"
-    end
+    cp Dir["lib/protovalidate/*/*protovalidate_cc.*"].first, "lib/protovalidate"
+    binaries += Dir["lib/protovalidate/*protovalidate_cc.*"]
 
     licenses = bundle_third_party_licenses
 

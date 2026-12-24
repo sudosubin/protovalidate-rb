@@ -2,14 +2,10 @@
 
 # Precompiled gems carry one extension per Ruby minor under lib/protovalidate/<X.Y>/.
 fat = File.expand_path("#{RUBY_VERSION[/\A\d+\.\d+/]}/protovalidate_native", __dir__.to_s)
-if RUBY_PLATFORM.include?("mingw")
-  # Extensions on Windows have no rpath to find the shared C++ library by.
-  begin
-    require "ruby_installer/runtime"
-    RubyInstaller::Runtime.add_dll_directory(__dir__.to_s)
-  rescue LoadError
-    ENV["PATH"] = "#{__dir__};#{ENV["PATH"]}"
-  end
+if File.exist?("#{__dir__}/protovalidate_cc.dll")
+  # Windows has no rpath to find the shared C++ library by.
+  require "ruby_installer/runtime"
+  RubyInstaller::Runtime.add_dll_directory(__dir__.to_s) # steep:ignore UnknownConstant
 end
 if File.exist?("#{fat}.#{RbConfig::CONFIG.fetch("DLEXT")}")
   require fat
